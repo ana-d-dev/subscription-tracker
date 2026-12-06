@@ -31,6 +31,7 @@ header {
     box-shadow: 0 2px 15px rgba(0, 0, 0, .05);
     position: sticky;
     top: 0;
+    z-index: 100;
 }
 
 nav {
@@ -580,6 +581,8 @@ footer {
     display: inline-flex;
     align-items: center;
     gap: 8px;
+    white-space: nowrap;
+    text-transform: uppercase;
 }
 
 .service-avatar {
@@ -872,6 +875,8 @@ footer {
     width: 90%;
     max-width: 1200px;
     margin: 20px auto;
+    position: relative;
+    z-index: 50;
 }
 
 .flash-message {
@@ -1235,11 +1240,6 @@ main {
     .subscription-table td {
         padding: 10px 10px;
     }
-
-    .subscription-table td:nth-child(1) {
-        white-space: normal;
-        overflow-wrap: anywhere;
-    }
 }
 
 
@@ -1296,7 +1296,7 @@ main {
     .auth-card h1,
     .delete-card h1,
     .delete-detail strong {
-        overflow-wrap: anywhere;
+        overflow-wrap: break-word;
     }
 
     .delete-actions {
@@ -1313,11 +1313,6 @@ main {
     .subscription-table td {
         padding: 8px 6px;
         font-size: .85rem;
-        white-space: normal;
-    }
-
-    .subscription-table td:nth-child(1) {
-        overflow-wrap: anywhere;
     }
 
     .subscription-table td:nth-child(12) a {
@@ -1585,6 +1580,10 @@ main {
     color: #94a3b8;
     font-size: .72rem;
     font-weight: 500;
+}
+
+.service-name {
+    text-transform: uppercase;
 }
 
 
@@ -1857,6 +1856,7 @@ main {
 .renewal-name {
     flex: 1 1 140px;
     font-weight: 600;
+    text-transform: uppercase;
 }
 
 .renewal-price {
