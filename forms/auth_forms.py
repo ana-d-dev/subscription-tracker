@@ -1,7 +1,9 @@
-from wtforms import StringField, PasswordField
+from wtforms import StringField, PasswordField, SelectField
 from flask_wtf import FlaskForm
 from wtforms.fields.simple import SubmitField
 from wtforms.validators import DataRequired, Length, Regexp
+
+from forms.profile_forms import CURRENCY_CHOICES
 
 
 class RegistrationForm(FlaskForm):
@@ -20,6 +22,7 @@ class RegistrationForm(FlaskForm):
                message="Password must contain at least 2 letters, 2 numbers, and 2 special characters."
         )
     ]))
+    currency = SelectField('Profile currency', choices=CURRENCY_CHOICES, default='EUR')
     submit = SubmitField('Register')
 
 
@@ -27,6 +30,10 @@ class LoginForm(FlaskForm):
     username = StringField('username', validators=[DataRequired()])
     password = PasswordField('password', validators=[DataRequired()])
     login = SubmitField('Login')
+
+
+class LogoutForm(FlaskForm):
+    submit = SubmitField('Logout')
 
 
 

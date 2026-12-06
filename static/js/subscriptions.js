@@ -5,8 +5,13 @@ document.addEventListener("DOMContentLoaded", () => {
         return;
     }
 
-    const headers = table.querySelectorAll("thead th");
+    const headers = Array.from(table.querySelectorAll("thead th"));
     const tbody = table.querySelector("tbody");
+    const search = document.getElementById("table-search");
+    const chips = document.getElementById("category-chips");
+    const filterEmpty = document.querySelector(".filter-empty");
+    const rows = Array.from(tbody.querySelectorAll("tr[data-service]"));
+    let activeCategory = "";
 
     const sortableColumns = {
         0: "text",      // Service
@@ -21,6 +26,99 @@ document.addEventListener("DOMContentLoaded", () => {
         10: "text"      // Auto Renew
     };
 
+    const priceValue = (text) => {
+        const cleaned = text.replace(/,/g, "").replace(/[^\d.-]/g, "");
+        const value = parseFloat(cleaned);
+        return Number.isFinite(value) ? value : 0;
+    };
+
+    const dateValue = (text) => {
+        const match = text.match(/(\d{2})\.(\d{2})\.(\d{4})/);
+
+        if (!match) {
+            return 0;
+        }
+
+        return new Date(Number(match[3]), Number(match[2]) - 1, Number(match[1])).getTime();
+    };
+
+    const cellValue = (row, columnIndex) => {
+        const type = sortableColumns[columnIndex];
+
+        if (type === "text" && columnIndex === 0) {
+            return row.dataset.service;
+        }
+
+        const text = row.children[columnIndex].textContent.trim();
+
+        if (type === "number") {
+            return priceValue(text);
+        }
+
+        if (type === "date") {
+            return dateValue(text);
+        }
+
+        return text.toLowerCase();
+    };
+
+    const sortRows = (columnIndex, direction) => {
+        const sorted = rows.slice().sort((rowA, rowB) => {
+            const valueA = cellValue(rowA, columnIndex);
+            const valueB = cellValue(rowB, columnIndex);
+
+            let comparison = 0;
+
+            if (typeof valueA === "number" && typeof valueB === "number") {
+                comparison = valueA - valueB;
+            } else {
+                comparison = String(valueA).localeCompare(String(valueB));
+            }
+
+            return direction === "asc" ? comparison : -comparison;
+        });
+
+        sorted.forEach((row) => tbody.appendChild(row));
+    };
+
+    const markHeader = (activeHeader, direction) => {
+        headers.forEach((header) => {
+            const arrow = header.querySelector(".sort-arrow");
+
+            if (header === activeHeader) {
+                header.dataset.direction = direction;
+                header.setAttribute("aria-sort", direction === "asc" ? "ascending" : "descending");
+
+                if (arrow) {
+                    arrow.textContent = direction === "asc" ? " ↑" : " ↓";
+                }
+            } else {
+                delete header.dataset.direction;
+                header.setAttribute("aria-sort", "none");
+
+                if (arrow) {
+                    arrow.textContent = " ↕";
+                }
+            }
+        });
+    };
+
+    const persistSort = (columnIndex, direction) => {
+        const url = new URL(window.location.href);
+        url.searchParams.set("sort", String(columnIndex));
+        url.searchParams.set("dir", direction);
+        window.history.replaceState({}, "", url);
+    };
+
+    const applySort = (columnIndex, direction, persist = true) => {
+        sortRows(columnIndex, direction);
+        markHeader(headers[columnIndex], direction);
+
+        if (persist) {
+            persistSort(columnIndex, direction);
+        }
+    };
+
     headers.forEach((header, columnIndex) => {
         if (!(columnIndex in sortableColumns)) {
             return;
@@ -28,66 +126,88 @@ document.addEventListener("DOMContentLoaded", () => {
 
         header.classList.add("sortable");
         header.style.cursor = "pointer";
+        header.tabIndex = 0;
+        header.setAttribute("role", "button");
+        header.setAttribute("aria-sort", "none");
 
         const arrow = document.createElement("span");
         arrow.classList.add("sort-arrow");
         arrow.textContent = " ↕";
         header.appendChild(arrow);
 
-        header.addEventListener("click", () => {
-            const type = sortableColumns[columnIndex];
-            const currentDirection = header.dataset.direction || "none";
+        const activate = () => {
+            const direction = header.dataset.direction === "asc" ? "desc" : "asc";
+            applySort(columnIndex, direction);
+        };
 
-            const direction = currentDirection === "asc" ? "desc" : "asc";
+        header.addEventListener("click", activate);
 
-            headers.forEach((otherHeader) => {
-                if (otherHeader !== header) {
-                    delete otherHeader.dataset.direction;
-
-                    const otherArrow = otherHeader.querySelector(".sort-arrow");
-
-                    if (otherArrow) {
-                        otherArrow.textContent = " ↕";
-                    }
-                }
-            });
-
-            header.dataset.direction = direction;
-            arrow.textContent = direction === "asc" ? " ↑" : " ↓";
-
-            const rows = Array.from(tbody.querySelectorAll("tr"));
-
-            rows.sort((rowA, rowB) => {
-                const cellA = rowA.children[columnIndex].textContent.trim();
-                const cellB = rowB.children[columnIndex].textContent.trim();
-
-                let comparison = 0;
-
-                if (type === "number") {
-                    const numberA = parseFloat(cellA.replace(",", "."));
-                    const numberB = parseFloat(cellB.replace(",", "."));
-
-                    comparison = numberA - numberB;
-                }
-
-                if (type === "text") {
-                    comparison = cellA.localeCompare(cellB);
-                }
-
-                if (type === "date") {
-                    const [dayA, monthA, yearA] = cellA.split(".");
-                    const [dayB, monthB, yearB] = cellB.split(".");
-
-                    const dateA = new Date(yearA, monthA - 1, dayA);
-                    const dateB = new Date(yearB, monthB - 1, dayB);
-
-                    comparison = dateA - dateB;
-                }
-
-                return direction === "asc" ? comparison : -comparison;
-            });
-
-            rows.forEach((row) => tbody.appendChild(row));
+        header.addEventListener("keydown", (event) => {
+            if (event.key === "Enter" || event.key === " ") {
+                event.preventDefault();
+                activate();
+            }
         });
     });
+
+    const applyFilter = () => {
+        const query = (search?.value || "").trim().toLowerCase();
+        let visible = 0;
+
+        rows.forEach((row) => {
+            const matchesQuery = !query || row.dataset.service.includes(query);
+            const matchesCategory = !activeCategory || row.dataset.category === activeCategory;
+            const show = matchesQuery && matchesCategory;
+            row.hidden = !show;
+
+            if (show) {
+                visible += 1;
+            }
+        });
+
+        if (filterEmpty) {
+            filterEmpty.hidden = visible > 0 || rows.length === 0;
+        }
+    };
+
+    if (chips && rows.length) {
+        const categories = Array.from(new Set(rows.map((row) => row.dataset.category))).sort();
+
+        const makeChip = (value, label) => {
+            const chip = document.createElement("button");
+            chip.type = "button";
+            chip.className = "chip";
+            chip.dataset.category = value;
+            chip.textContent = label;
+            chip.setAttribute("aria-pressed", "false");
+            chip.classList.toggle("active", value === activeCategory);
+
+            chip.addEventListener("click", () => {
+                activeCategory = value;
+                chips.querySelectorAll(".chip").forEach((other) => {
+                    const isActive = other === chip;
+                    other.classList.toggle("active", isActive);
+                    other.setAttribute("aria-pressed", String(isActive));
+                });
+                applyFilter();
+            });
+
+            chips.appendChild(chip);
+        };
+
+        makeChip("", "All");
+        categories.forEach((category) => makeChip(category, category));
+    }
+
+    if (search) {
+        search.addEventListener("input", applyFilter);
+    }
+
+    const params = new URLSearchParams(window.location.search);
+    const initialColumn = Number(params.get("sort"));
+    const initialDirection = params.get("dir") === "desc" ? "desc" : "asc";
+
+    if (sortableColumns[initialColumn]) {
+        applySort(initialColumn, initialDirection, false);
+    }
 });

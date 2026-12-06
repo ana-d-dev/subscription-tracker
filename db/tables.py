@@ -9,6 +9,7 @@ subscription_users = Table(
     Column('id', Integer, primary_key=True),
     Column('username', String(50), unique=True, nullable=False),
     Column('hashed_password', String(255), nullable=False),
+    Column('currency', String(3), nullable=False, server_default='EUR'),
     Column('created_at', DateTime, server_default=func.now())
 )
 

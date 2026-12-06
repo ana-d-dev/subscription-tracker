@@ -21,13 +21,13 @@
                 {% if subscription_detail['notes'] %}
                     <p>{{ subscription_detail['notes'] }}</p>
                 {% else %}
-                    <p>No notes added.</p>
+                    <p>No notes yet.</p>
                 {% endif %}
             </div>
             <div class="details-actions">
-                <a href="{{ url_for('edit_note', subscription_id = subscription_detail['id']) }}" class="edit-button">Edit Note</a>
-                <a href="{{ url_for('my_subscriptions') }}" class="back-button">Back</a>
-                <a href="{{ url_for('remove_subscription', subscription_id=subscription_detail['id']) }}" class="delete-button">Delete</a>
+                <a href="{{ url_for('edit_note', subscription_id=subscription_detail['id'], next=back_url) }}" class="edit-button">Edit note</a>
+                <a href="{{ back_url }}" class="back-button">Back</a>
+                <a href="{{ url_for('remove_subscription', subscription_id=subscription_detail['id'], next=back_url) }}" class="delete-button">Delete</a>
             </div>
         </div>
     </main>

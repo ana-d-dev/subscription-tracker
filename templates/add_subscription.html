@@ -1,3 +1,4 @@
+{% from 'form_macros.html' import field, general_errors %}
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -18,56 +19,22 @@
             <form action="{{ url_for('add_subscription_post') }}" method="POST">
 
                 {{ form.hidden_tag() }}
+                {{ general_errors(form) }}
 
+                {{ field(form.service, 'Service name, for example Netflix.', autofocus=True) }}
+                {{ field(form.price, 'Amount charged each time; duration sets how many cycles it covers.') }}
                 <div class="form-group">
-                    {{ form.service.label }}
-                    {{ form.service() }}
+                    <label>Currency</label>
+                    <p class="form-static">{{ form.currency.data }} ({{ form.currency.data|currency_symbol }})</p>
+                    <input type="hidden" name="currency" value="{{ form.currency.data }}">
                 </div>
-
-                <div class="form-group">
-                    {{ form.price.label }}
-                    {{ form.price() }}
-                </div>
-
-                <div class="form-group">
-                    {{ form.currency.label }}
-                    {{ form.currency() }}
-                </div>
-
-                <div class="form-group">
-                    {{ form.plan.label }}
-                    {{ form.plan() }}
-                </div>
-
-                <div class="form-group">
-                    {{ form.billing_cycle.label }}
-                    {{ form.billing_cycle() }}
-                </div>
-
-                <div class="form-group">
-                    {{ form.duration.label }}
-                    {{ form.duration() }}
-                </div>
-
-                <div class="form-group">
-                    {{ form.started_on.label }}
-                    {{ form.started_on() }}
-                </div>
-
-                <div class="form-group">
-                    {{ form.category.label }}
-                    {{ form.category() }}
-                </div>
-
-                <div class="form-group">
-                    {{ form.notes.label }}
-                    {{ form.notes() }}
-                </div>
-
-                <div class="form-group">
-                    {{ form.auto_renew.label }}
-                    {{ form.auto_renew() }}
-                </div>
+                {{ field(form.plan, 'Plan name, for example Standard.') }}
+                {{ field(form.billing_cycle) }}
+                {{ field(form.duration, 'Number of billing cycles each charge covers (1 = every cycle).') }}
+                {{ field(form.started_on) }}
+                {{ field(form.category) }}
+                {{ field(form.notes, 'Optional, up to 100 characters.') }}
+                {{ field(form.auto_renew) }}
                 {{ form.submit() }}
 
             </form>

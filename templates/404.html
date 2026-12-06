@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <title>Page not found</title>
+
+    {% include 'head.html' %}
+</head>
+
+<body>
+    <!-- Navigation -->
+    {% include 'header.html' %}
+
+    <main class="auth-page">
+        <div class="auth-card error-card">
+            <h1>Page not found</h1>
+            <p>The page you are looking for does not exist or may have moved.</p>
+            <a href="{{ url_for('home') }}" class="back-button">Go back home</a>
+        </div>
+    </main>
+
+    <!-- Footer -->
+    {% include 'footer.html' %}
+</body>
+</html>

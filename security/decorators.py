@@ -1,4 +1,4 @@
-from flask import session, redirect, url_for
+from flask import session, redirect, url_for, request
 from functools import wraps
 from services.demo import prepare_demo_session
 
@@ -8,7 +8,7 @@ def login_required(function):
     def wrapper(*args, **kwargs):
 
         if "user_id" not in session:
-            return redirect(url_for("login"))
+            return redirect(url_for("login", next=request.full_path.rstrip('?')))
 
         return function(*args, **kwargs)
 

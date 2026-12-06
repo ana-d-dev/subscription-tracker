@@ -1,0 +1,35 @@
+{% macro general_errors(form) %}
+    {% if form.csrf_token is defined %}
+        {% for error in form.csrf_token.errors %}
+            <p class="field-error">{{ error }}</p>
+        {% endfor %}
+    {% endif %}
+{% endmacro %}
+
+
+{% macro field(f, hint=None, toggle=False, autofocus=False) %}
+    {% set describedby = [] %}
+    {% if hint %}{% set describedby = describedby + [f.id ~ '-hint'] %}{% endif %}
+    {% if f.errors %}{% set describedby = describedby + [f.id ~ '-error'] %}{% endif %}
+
+    <div class="form-group{% if f.errors %} has-error{% endif %}">
+        {{ f.label }}
+
+        {% if toggle %}
+            <div class="password-wrap">
+                {{ f(autofocus=autofocus, aria_invalid=('true' if f.errors else none), aria_describedby=(describedby|join(' ') or none)) }}
+                <button type="button" class="password-toggle" data-target="{{ f.id }}" aria-pressed="false">Show</button>
+            </div>
+        {% else %}
+            {{ f(autofocus=autofocus, aria_invalid=('true' if f.errors else none), aria_describedby=(describedby|join(' ') or none)) }}
+        {% endif %}
+
+        {% if hint %}
+            <p class="field-hint" id="{{ f.id }}-hint">{{ hint }}</p>
+        {% endif %}
+
+        {% for error in f.errors %}
+            <p class="field-error"{% if loop.first %} id="{{ f.id }}-error"{% endif %}>{{ error }}</p>
+        {% endfor %}
+    </div>
+{% endmacro %}

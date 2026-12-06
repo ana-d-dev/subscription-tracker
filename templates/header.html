@@ -32,15 +32,19 @@
                 <a href="{{ url_for('how_to_use') }}">How to use?</a>
             </div>
             <div class="auth-buttons">
-                <a href="{{ url_for ('my_subscriptions') }}">My Subscriptions</a>
-                <a href="{{ url_for ('logout') }}">Logout</a>
+                <a href="{{ url_for('my_subscriptions') }}" class="outline-button" {% if request.endpoint == 'my_subscriptions' %}aria-current="page"{% endif %}>My Subscriptions</a>
+                <a href="{{ url_for('profile') }}" class="outline-button" {% if request.endpoint == 'profile' %}aria-current="page"{% endif %}>Profile</a>
+                <form method="POST" action="{{ url_for('logout') }}">
+                    {{ logout_form.hidden_tag() }}
+                    <button type="submit" class="logout-button">Logout</button>
+                </form>
             </div>
         </nav>
     </header>
 {% endif %}
 {% with messages = get_flashed_messages(with_categories=true) %}
     {% if messages %}
-        <div class="flash-container">
+        <div class="flash-container" role="status" aria-live="polite">
             {% for category, message in messages %}
                 <div class="flash-message {{ category }}">
                     {{ message }}
@@ -49,3 +53,4 @@
         </div>
     {% endif %}
 {% endwith %}
+<script src="{{ url_for('static', filename='js/flash.js') }}"></script>

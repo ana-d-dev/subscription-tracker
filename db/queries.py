@@ -35,6 +35,15 @@ def get_user_by_id(user_id):
         return user
 
 
+def update_user_currency(user_id, currency):
+    with engine.connect() as conn:
+        statement = update(subscription_users).where(
+            subscription_users.c.id == user_id
+        ).values(currency=currency)
+        conn.execute(statement)
+        conn.commit()
+
+
 def save_subscription(data):
     with engine.begin() as conn:
         statement = insert(subscriptions).values(data)
@@ -66,8 +75,9 @@ def update_subscription(subscription_id, user_id, data):
             subscriptions.c.user_id == user_id,
             subscriptions.c.id == subscription_id
         ).values(data)
-        conn.execute(statement)
+        result = conn.execute(statement)
         conn.commit()
+        return result.rowcount
 
 
 def delete_subscription(subscription_id, user_id):

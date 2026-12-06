@@ -1,0 +1,42 @@
+<div class="subscription-summary">
+    {% for currency in currencies %}
+        <div class="summary-box">
+            <h3>Total spending {{ currency }}</h3>
+            <p>{{ totals[currency]|money(currency) }}</p>
+            <small>Estimated {{ monthly[currency]|money(currency) }} per month if you keep paying</small>
+            <small>≈ {{ (monthly[currency] * 12)|money(currency) }} per year at that rate</small>
+        </div>
+    {% endfor %}
+
+    <div class="summary-box">
+        <h3>Subscriptions</h3>
+        <p>{{ count }}</p>
+    </div>
+
+    {% if next_item %}
+        <div class="summary-box">
+            <h3>Next payment</h3>
+            <p>{{ next_item['next_payment']|date_fmt }}</p>
+            <small>
+                {{ next_item['service']|capitalize }}
+                {% if next_item['days_until'] == 0 %} · today
+                {% elif next_item['days_until'] == 1 %} · tomorrow
+                {% else %} · in {{ next_item['days_until'] }} days
+                {% endif %}
+            </small>
+        </div>
+    {% endif %}
+
+    {% if categories %}
+        <div class="summary-box">
+            <h3>By category</h3>
+            <div class="category-donut" style="background: {{ category_gradient }}" role="img" aria-label="{{ category_summary }}" title="{{ category_summary }}"><span>{{ count }}</span></div>
+            <small>{{ categories|length }} {{ 'category' if categories|length == 1 else 'categories' }}</small>
+        </div>
+    {% endif %}
+</div>
+
+<p class="summary-note">
+    Total spending adds each subscription's price once. Monthly spreads that price over its billing period:
+    30 days = 1 month, 4 weeks = 1 month, 12 months = 1 year. Yearly is monthly × 12.
+</p>

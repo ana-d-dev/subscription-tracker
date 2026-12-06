@@ -14,18 +14,19 @@ class AddSubscription(FlaskForm):
             ("EUR", "EUR (€)"),
             ("USD", "USD ($)"),
             ("GBP", "GBP (£)")
-        ]
+        ],
+        default='EUR'
     )
     billing_cycle = SelectField('Billing cycle', choices=[
         ('days', 'Days'),
         ('monthly', 'Monthly'),
         ('yearly', 'Yearly'),
         ('weekly', 'Weekly')
-    ])
-    duration = IntegerField('Duration', validators=[DataRequired(), NumberRange(min=1)])
+    ], default='monthly')
+    duration = IntegerField('Duration', validators=[DataRequired(), NumberRange(min=1, max=1000)], default=1)
     started_on = DateField('Started on', format="%Y-%m-%d", validators=[DataRequired()])
-    plan = StringField('Plan', validators=[DataRequired(), Length(min=1, max=50)])
-    category = SelectField('category', choices=[
+    plan = StringField('Plan', validators=[DataRequired(), Length(min=1, max=30)])
+    category = SelectField('Category', choices=[
         ("streaming", "Streaming"),
         ("music", "Music"),
         ("gaming", "Gaming"),
@@ -37,34 +38,19 @@ class AddSubscription(FlaskForm):
         ("news", "News"),
         ("fitness", "Fitness"),
         ("other", "Other")
-    ])
+    ], default='streaming')
     notes = StringField('Notes', validators=[Length(max=100)])
-    auto_renew = SelectField('Automatic payment', choices=[
+    auto_renew = SelectField('Auto-renew', choices=[
         ("active", "Active"),
         ("disabled", "Disabled")
-    ])
-    submit = SubmitField('Submit')
+    ], default='active')
+    submit = SubmitField('Save')
 
 
 class EditSubscription(FlaskForm):
     notes = StringField('Notes', validators=[Length(max=100)])
-    submit = SubmitField('Submit')
+    submit = SubmitField('Save')
 
 
 class DeleteSubscription(FlaskForm):
-    service = StringField('service')
-    price = DecimalField('Price')
-    category = SelectField('Category', choices=[
-            ("streaming", "Streaming"),
-            ("music", "Music"),
-            ("gaming", "Gaming"),
-            ("food", "Food"),
-            ("security", "Security"),
-            ("cloud", "Cloud storage"),
-            ("productivity", "Productivity"),
-            ("education", "Education"),
-            ("news", "News"),
-            ("fitness", "Fitness"),
-            ("other", "Other")
-        ])
-    delete = SubmitField("Delete Subscription")
+    delete = SubmitField("Delete subscription")

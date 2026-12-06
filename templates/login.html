@@ -1,3 +1,4 @@
+{% from 'form_macros.html' import field, general_errors %}
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -18,28 +19,16 @@
 
             <form method="POST">
                 {{ form.hidden_tag() }}
+                <input type="hidden" name="next" value="{{ next or '' }}">
 
                 {% if message %}
                     <p class="error-message">{{ message }}</p>
                 {% endif %}
 
-                <div class="form-group">
-                    {{ form.username.label }}
-                    {{ form.username() }}
+                {{ general_errors(form) }}
 
-                    {% for error in form.username.errors %}
-                        <p class="error-message">{{ error }}</p>
-                    {% endfor %}
-                </div>
-
-                <div class="form-group">
-                    {{ form.password.label }}
-                    {{ form.password() }}
-
-                    {% for error in form.password.errors %}
-                        <p class="error-message">{{ error }}</p>
-                    {% endfor %}
-                </div>
+                {{ field(form.username, autofocus=True) }}
+                {{ field(form.password, toggle=True) }}
 
                 {{ form.login() }}
             </form>
@@ -51,8 +40,8 @@
         </div>
     </main>
 
-
     <!-- Footer -->
     {% include 'footer.html' %}
+    <script src="{{ url_for('static', filename='js/password-toggle.js') }}"></script>
 </body>
 </html>

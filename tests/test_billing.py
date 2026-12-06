@@ -1,5 +1,8 @@
-from services.billing import calculate_next_payment, total_price
 from datetime import date
+from decimal import Decimal
+
+from services.billing import calculate_next_payment, monthly_amount
+from services.insights import build_summary
 
 
 def test_calculate_next_payment():
@@ -7,13 +10,21 @@ def test_calculate_next_payment():
     assert calculate_next_payment(3, started_on, 'monthly') == date(2027, 4, 1)
 
 
-def test_total_price():
-    all_subscriptions = [
-        {'service': 'Netflix', 'price': 9.99, 'currency': 'EUR'},
-        {'service': 'Youtube', 'price': 4.54, 'currency': 'USD'},
-        {'service': 'Amazon prime', 'price': 7.89, 'currency': 'GBP'}
+def test_monthly_amount():
+    assert monthly_amount(120, 1, 'yearly') == Decimal('10.00')
+    assert monthly_amount(30, 3, 'monthly') == Decimal('10.00')
+    assert monthly_amount(10, 1, 'weekly') == Decimal('40.00')
+
+
+def test_summary_totals_by_currency():
+    subscriptions = [
+        {'price': 9.99, 'currency': 'EUR', 'monthly': Decimal('9.99'), 'category': 'streaming'},
+        {'price': 120.00, 'currency': 'USD', 'monthly': Decimal('10.00'), 'category': 'gaming'},
     ]
 
-    totals = {'EUR': 9.99, 'USD': 4.54, 'GBP': 7.89}
+    summary = build_summary(subscriptions)
 
-    assert total_price(all_subscriptions) == totals
+    assert summary['totals']['EUR'] == Decimal('9.99')
+    assert summary['totals']['USD'] == Decimal('120.00')
+    assert summary['monthly']['USD'] == Decimal('10.00')
+    assert summary['count'] == 2

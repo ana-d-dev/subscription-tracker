@@ -8,54 +8,117 @@
     <!-- Navigation -->
     {% include 'header.html' %}
 
-
     <!-- Profile Section -->
     <main class="auth-page">
-        <div class="auth-card">
-            <h1>Welcome, {{ user['username'] }}</h1>
-            <p>
-                Manage your account and subscription preferences.
-            </p>
-            <div class="form-group">
-                <label>Username</label>
-                <input type="text" value="{{ user['username'] }}" disabled>
+        <div class="profile-card">
+            <div class="profile-header">
+                <div class="profile-identity">
+                    <span class="profile-avatar" aria-hidden="true" style="--avatar-hue: {{ user['username']|avatar_hue }}">{{ user['username'][:1]|upper }}</span>
+                    <div>
+                        <h1>@{{ user['username'] }}</h1>
+                        <p>Member since {{ user['created_at']|month_year }}</p>
+                    </div>
+                </div>
+                <div class="header-actions">
+                    <a href="{{ url_for('add_subscription') }}" class="add-button">Add subscription</a>
+                    <a href="{{ url_for('my_subscriptions') }}" class="secondary-button">My Subscriptions</a>
+                    <a href="{{ url_for('export_subscriptions') }}" class="secondary-button">Export CSV</a>
+                </div>
             </div>
-            <div class="form-group">
-                <label>Active subscriptions</label>
-                <input type="text" value="{{ number_of_subscriptions }}" disabled>
-            </div>
-            <div class="hero-buttons">
-                <a href="{{ url_for('home') }}">Dashboard</a>
-                <a href="{{ url_for('logout') }}">Logout</a>
-            </div>
+
+            <form class="currency-form" method="POST" action="{{ url_for('update_profile_currency') }}">
+                {{ currency_form.hidden_tag() }}
+                {{ currency_form.currency.label }}
+                {{ currency_form.currency(class="currency-select") }}
+                {{ currency_form.save(class="secondary-button") }}
+            </form>
+
+            {% if other_currency_count %}
+                <p class="currency-note">
+                    {{ other_currency_count }} subscription{{ '' if other_currency_count == 1 else 's' }}
+                    in other currenc{{ 'y' if other_currency_count == 1 else 'ies' }}
+                    {{ 'is' if other_currency_count == 1 else 'are' }} hidden while showing {{ selected_currency }}.
+                </p>
+            {% endif %}
+
+            {% if all_subscriptions %}
+
+                <div class="profile-stats">
+                    <div class="profile-stat">
+                        <h3>Total spending ({{ selected_currency }})</h3>
+                        <p>{{ totals[selected_currency]|money(selected_currency) }}</p>
+                        <small>Estimated {{ monthly[selected_currency]|money(selected_currency) }} per month</small>
+                    </div>
+
+                    <div class="profile-stat">
+                        <h3>Subscriptions</h3>
+                        <p>{{ count }}</p>
+                        <small>in {{ selected_currency }}</small>
+                    </div>
+
+                    <div class="profile-stat">
+                        <h3>Next payment</h3>
+                        {% if next_item %}
+                            <p>{{ next_item['next_payment']|date_fmt }}</p>
+                            <small>
+                                {{ next_item['service']|capitalize }}
+                                {% if next_item['days_until'] == 0 %} · today
+                                {% elif next_item['days_until'] == 1 %} · tomorrow
+                                {% else %} · in {{ next_item['days_until'] }} days
+                                {% endif %}
+                            </small>
+                        {% else %}
+                            <p>—</p>
+                        {% endif %}
+                    </div>
+
+                    <div class="profile-stat">
+                        <h3>Categories</h3>
+                        <div class="category-donut" style="background: {{ category_gradient }}" role="img" aria-label="{{ category_summary }}" title="{{ category_summary }}"><span>{{ count }}</span></div>
+                        <small>{{ categories|length }} {{ 'category' if categories|length == 1 else 'categories' }}</small>
+                    </div>
+                </div>
+
+                <p class="profile-note">
+                    Monthly estimates spread each price over its billing period
+                    (30 days = 1 month, 4 weeks = 1 month, 12 months = 1 year).
+                </p>
+
+                <section class="profile-renewals">
+                    <h2>Upcoming renewals</h2>
+                    <div class="renewal-list">
+                        {% for sub in all_subscriptions[:3] %}
+                            <a class="renewal-row" href="{{ url_for('subscription_details', subscription_id=sub['id'], next=url_for('profile', currency=selected_currency)) }}">
+                                <span class="service-avatar" aria-hidden="true" style="--avatar-hue: {{ sub['service']|avatar_hue }}">{{ sub['service'][:1]|upper }}</span>
+                                <span class="renewal-name">{{ sub['service'].capitalize().strip() }}</span>
+                                <span class="renewal-price">{{ sub['price']|money(sub['currency']) }} <small class="price-period">/ {{ sub['duration']|cycle_label(sub['billing_cycle']) }}</small></span>
+                                <span class="renewal-date">{{ sub['next_payment']|date_fmt }}</span>
+                                {% if sub['days_until'] is not none and sub['days_until'] <= 7 %}
+                                    <span class="due-badge {{ 'due-today' if sub['days_until'] == 0 else 'due-soon' }}">
+                                        {{ 'today' if sub['days_until'] == 0 else 'in ' ~ sub['days_until'] ~ 'd' }}
+                                    </span>
+                                {% endif %}
+                                <span class="renewal-link">View →</span>
+                            </a>
+                        {% endfor %}
+                    </div>
+                </section>
+            {% else %}
+                <div class="empty-state">
+                    {% if has_other_currency_subscriptions %}
+                        <h2>No subscriptions in {{ selected_currency }} yet</h2>
+                        <p>Your profile currency is {{ selected_currency }}. Change it above to see your other subscriptions.</p>
+                    {% else %}
+                        <h2>No subscriptions yet</h2>
+                        <p>Add your first subscription to start tracking renewals and spending.</p>
+                    {% endif %}
+                    <a href="{{ url_for('add_subscription') }}" class="add-button">Add subscription</a>
+                </div>
+            {% endif %}
         </div>
     </main>
 
-
-    <!-- Features -->
-    <section class="features">
-        <div class="feature-card">
-            <h3>Subscriptions</h3>
-            <p>
-                View and manage all your active subscriptions.
-            </p>
-        </div>
-        <div class="feature-card">
-            <h3>Price Tracking</h3>
-            <p>
-                Compare subscription prices and find better deals.
-            </p>
-        </div>
-        <div class="feature-card">
-            <h3>Account Settings</h3>
-            <p>
-                Update your profile and security settings.
-            </p>
-        </div>
-    </section>
-
     <!-- Footer -->
     {% include 'footer.html' %}
-
 </body>
 </html>

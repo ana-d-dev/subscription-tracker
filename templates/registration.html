@@ -1,3 +1,4 @@
+{% from 'form_macros.html' import field, general_errors %}
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -14,32 +15,19 @@
     <main class="auth-page">
         <div class="auth-card">
             <h1>Create Account</h1>
-            <p>Start using the tracking subscription today.</p>
+            <p>Start tracking your subscriptions today.</p>
 
             <form action="{{ url_for('registration_post') }}" method="POST">
                 {{ form.hidden_tag() }}
+                {{ general_errors(form) }}
 
                 {% if message %}
                     <p class="error-message">{{ message }}</p>
                 {% endif %}
 
-                <div class="form-group">
-                    {{ form.username.label }}
-                    {{ form.username() }}
-
-                    {% for error in form.username.errors %}
-                        <p class="error-message">{{ error }}</p>
-                    {% endfor %}
-                </div>
-
-                <div class="form-group">
-                    {{ form.password.label }}
-                    {{ form.password() }}
-
-                    {% for error in form.password.errors %}
-                        <p class="error-message">{{ error }}</p>
-                    {% endfor %}
-                </div>
+                {{ field(form.username, '4-10 letters and numbers only.', autofocus=True) }}
+                {{ field(form.password, '8-21 characters, with at least 2 letters, 2 numbers and 2 special characters.', toggle=True) }}
+                {{ field(form.currency, 'Currency used across your profile.') }}
 
                 {{ form.submit() }}
             </form>
@@ -47,7 +35,7 @@
             <div class="auth-links">
                 <p>
                     Already have an account?
-                    <a href="{{ url_for('login') }}">Login</a>
+                    <a href="{{ url_for('login') }}">Log in</a>
                 </p>
 
                 <p>
@@ -58,8 +46,8 @@
         </div>
     </main>
 
-
     <!-- Footer -->
     {% include 'footer.html' %}
+    <script src="{{ url_for('static', filename='js/password-toggle.js') }}"></script>
 </body>
 </html>

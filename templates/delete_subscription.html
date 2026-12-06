@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <title>Add Subscription</title>
+    <title>Delete Subscription</title>
 
     <!-- Header -->
     {% include 'header.html' %}
@@ -24,10 +24,7 @@
                 </div>
                 <div class="delete-detail">
                     <span>Price</span>
-                    <strong>
-                        {{ subscription_detail['price'] }}
-                        {{ subscription_detail['currency'] }}
-                    </strong>
+                    <strong>{{ subscription_detail['price']|money(subscription_detail['currency']) }}</strong>
                 </div>
                 <div class="delete-detail">
                     <span>Category</span>
@@ -43,8 +40,9 @@
             </div>
             <form action="{{ url_for('remove_subscription_post', subscription_id=subscription_detail['id']) }}" method="POST">
                 {{ form.hidden_tag() }}
+                <input type="hidden" name="next" value="{{ back_url }}">
                 <div class="delete-actions">
-                    <a href="{{ url_for('my_subscriptions') }}" class="cancel-button">Cancel</a>
+                    <a href="{{ back_url }}" class="cancel-button">Cancel</a>
                     {{ form.delete(class="confirm-delete-button") }}
                 </div>
             </form>

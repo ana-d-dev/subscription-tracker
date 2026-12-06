@@ -1,11 +1,18 @@
-from flask import Flask, render_template, session, redirect, url_for, flash
-from forms.auth_forms import RegistrationForm, LoginForm
+import csv
+import io
+from decimal import Decimal, InvalidOperation
+from flask import Flask, render_template, session, redirect, url_for, flash, request, Response
+from forms.auth_forms import RegistrationForm, LoginForm, LogoutForm
+from forms.profile_forms import CURRENCY_LABELS, ProfileCurrencyForm
 from forms.subscriptions_forms import AddSubscription, EditSubscription, DeleteSubscription
 from config.settings import SECRET_KEY
-from db.queries import user_exists, save_user, get_user_by_username, get_user_by_id, save_subscription, get_subscriptions, get_subscription_by_id, update_subscription, delete_subscription
+from db.queries import user_exists, save_user, get_user_by_username, get_user_by_id, save_subscription, get_subscriptions, get_subscription_by_id, update_subscription, delete_subscription, update_user_currency
+from sqlalchemy.exc import IntegrityError
 from security.hashing import hash_password, check_password
 from security.decorators import login_required
-from services.billing import calculate_next_payment, total_price
+from services.billing import calculate_next_payment, parse_date
+from services.demo import DEMO_LIMIT
+from services.insights import build_summary, prepare_subscriptions
 from security.tokens import generate_subscription_id
 from werkzeug.middleware.proxy_fix import ProxyFix
 from datetime import datetime
@@ -24,9 +31,89 @@ app.config['SESSION_COOKIE_SAMESITE'] = 'Lax'
 app.config['MAX_CONTENT_LENGTH'] = 1 * 1024 * 1024  # 1 MB
 
 
+def _profile_currency(user_id):
+    user = get_user_by_id(user_id)
+    currency = user.get('currency') if user else None
+    return currency or 'EUR'
+
+
+def _locked_currency_form(user_id, currency=None):
+    form = AddSubscription()
+    selected = currency or _profile_currency(user_id)
+    form.currency.choices = [(selected, CURRENCY_LABELS.get(selected, selected))]
+    form.currency.data = selected
+    return form, selected
+
+
 @app.context_processor
 def inject():
-    return {'logged_in': 'user_id' in session}
+    logged_in = 'user_id' in session
+    return {
+        'logged_in': logged_in,
+        'logout_form': LogoutForm() if logged_in else None,
+    }
+
+
+CURRENCY_SYMBOLS = {'EUR': '€', 'USD': '$', 'GBP': '£'}
+CYCLE_LABELS = {'days': 'day', 'weekly': 'week', 'monthly': 'month', 'yearly': 'year'}
+
+
+def _format_date(value):
+    parsed = parse_date(value)
+    return parsed.strftime('%d.%m.%Y') if parsed else ''
+
+
+def _safe_redirect_target(target):
+    if not target or not target.startswith('/'):
+        return None
+
+    if target.startswith('//') or '\\' in target:
+        return None
+
+    return target
+
+
+@app.template_filter('money')
+def money(value, currency='EUR'):
+    try:
+        amount = Decimal(str(value)) if value is not None else Decimal('0')
+    except (InvalidOperation, ValueError):
+        amount = Decimal('0')
+
+    return f"{CURRENCY_SYMBOLS.get(currency, '')}{amount:,.2f}"
+
+
+@app.template_filter('date_fmt')
+def date_fmt(value):
+    parsed = parse_date(value)
+    return parsed.strftime('%d.%m.%Y') if parsed else '—'
+
+
+@app.template_filter('cycle_label')
+def cycle_label(duration, billing_cycle):
+    label = CYCLE_LABELS.get(billing_cycle, billing_cycle or '')
+
+    if not duration or duration == 1:
+        return label
+
+    return f'{duration} {label}s'
+
+
+@app.template_filter('month_year')
+def month_year(value):
+    parsed = parse_date(value)
+    return parsed.strftime('%B %Y') if parsed else '—'
+
+
+@app.template_filter('currency_symbol')
+def currency_symbol(currency):
+    return CURRENCY_SYMBOLS.get(currency, '')
+
+
+@app.template_filter('avatar_hue')
+def avatar_hue(service):
+    weighted = sum(ord(char) * (index + 1) for index, char in enumerate(str(service).lower()))
+    return weighted % 360
 
 
 @app.route('/')
@@ -53,8 +140,17 @@ def registration_post():
 
         if not user_exists(username):
             hashed_password = hash_password(password)
-            data = {'username': username, 'hashed_password': hashed_password}
-            save_user(data)
+            data = {
+                'username': username,
+                'hashed_password': hashed_password,
+                'currency': form.currency.data
+            }
+
+            try:
+                save_user(data)
+            except IntegrityError:
+                return render_template('registration.html', form=form, message='Username is taken')
+
             user = get_user_by_username(username)
             session['user_id'] = user['id']
 
@@ -72,7 +168,7 @@ def registration_post():
 @app.get('/login')
 def login():
     form = LoginForm()
-    return render_template('login.html', form=form)
+    return render_template('login.html', form=form, next=request.args.get('next', ''))
 
 
 @app.post('/login')
@@ -91,7 +187,8 @@ def login_post():
             session['user_id'] = user['id']
 
             flash(f'You are successfully logged in. Hello {username}!', 'success')
-            return redirect(url_for('profile'))
+            target = _safe_redirect_target(request.form.get('next'))
+            return redirect(target or url_for('profile'))
 
         form.username.data = ''
         form.password.data = ''
@@ -107,28 +204,62 @@ def login_post():
 @app.get('/profile')
 @login_required
 def profile():
-    user = get_user_by_id(session['user_id'])
-    number_of_subscriptions = len(get_subscriptions(session['user_id']))
+    user_id = session['user_id']
+    user = get_user_by_id(user_id)
 
     if not user:
         flash('User does not exist.', 'error')
         session.clear()
         return redirect(url_for('login'))
 
-    return render_template('profile.html', user=user, number_of_subscriptions=number_of_subscriptions)
+    selected_currency = user.get('currency') or 'EUR'
+    all_subscriptions = prepare_subscriptions(get_subscriptions(user_id))
+    visible_subscriptions = [
+        sub for sub in all_subscriptions
+        if sub.get('currency') == selected_currency
+    ]
+    summary = build_summary(visible_subscriptions)
+
+    currency_form = ProfileCurrencyForm()
+    currency_form.currency.data = selected_currency
+
+    return render_template(
+        'profile.html',
+        user=user,
+        all_subscriptions=visible_subscriptions,
+        selected_currency=selected_currency,
+        other_currency_count=len(all_subscriptions) - len(visible_subscriptions),
+        has_other_currency_subscriptions=len(all_subscriptions) > len(visible_subscriptions),
+        currency_form=currency_form,
+        **summary
+    )
+
+
+@app.post('/profile/currency')
+@login_required
+def update_profile_currency():
+    form = ProfileCurrencyForm()
+
+    if form.validate_on_submit():
+        update_user_currency(session['user_id'], form.currency.data)
+        flash('Profile currency updated.', 'success')
+    else:
+        flash('Could not update profile currency.', 'error')
+
+    return redirect(url_for('profile'))
 
 
 @app.get('/add_subscriptions')
 @login_required
 def add_subscription():
-    form = AddSubscription()
+    form, _currency = _locked_currency_form(session['user_id'])
     return render_template('add_subscription.html', form=form)
 
 
 @app.post('/add_subscriptions')
 @login_required
 def add_subscription_post():
-    form = AddSubscription()
+    form, currency = _locked_currency_form(session['user_id'])
 
     if form.validate_on_submit():
         service = form.service.data
@@ -136,7 +267,6 @@ def add_subscription_post():
         duration = form.duration.data
         price = form.price.data
         category = form.category.data
-        currency = form.currency.data
         plan = form.plan.data
         billing_cycle = form.billing_cycle.data
         auto_renew = form.auto_renew.data
@@ -165,18 +295,16 @@ def add_subscription_post():
         flash('Subscription added successfully.', "success")
         return redirect(url_for('my_subscriptions'))
 
-    flash('Unable to save subscription. Please try again.', 'error')
-    return redirect(url_for('add_subscription'))
-
+    return render_template('add_subscription.html', form=form)
 
 @app.get('/my_subscriptions')
 @login_required
 def my_subscriptions():
     user_id = session['user_id']
-    all_subscriptions = get_subscriptions(user_id)
-    total = total_price(all_subscriptions)
+    all_subscriptions = prepare_subscriptions(get_subscriptions(user_id))
+    summary = build_summary(all_subscriptions)
 
-    return render_template('my_subscriptions.html', all_subscriptions=all_subscriptions, total=total)
+    return render_template('my_subscriptions.html', all_subscriptions=all_subscriptions, **summary)
 
 
 @app.get('/subscription_details/<int:subscription_id>')
@@ -186,7 +314,8 @@ def subscription_details(subscription_id):
     subscription_detail = get_subscription_by_id(subscription_id, user_id)
 
     if subscription_detail:
-        return render_template('notes.html', subscription_detail=subscription_detail)
+        back_url = _safe_redirect_target(request.args.get('next')) or url_for('my_subscriptions')
+        return render_template('notes.html', subscription_detail=subscription_detail, back_url=back_url)
 
     flash("Subscription doesn't exist", 'error')
     return redirect(url_for('my_subscriptions'))
@@ -195,15 +324,13 @@ def subscription_details(subscription_id):
 @app.get('/edit/<int:subscription_id>')
 @login_required
 def edit_subscription(subscription_id):
-    form = AddSubscription()
     user_id = session['user_id']
-
     subscription_detail = get_subscription_by_id(subscription_id, user_id)
 
     if subscription_detail:
+        form, _currency = _locked_currency_form(user_id, subscription_detail['currency'])
         form.service.data = subscription_detail['service']
         form.price.data = subscription_detail['price']
-        form.currency.data = subscription_detail['currency']
         form.category.data = subscription_detail['category']
         form.billing_cycle.data = subscription_detail['billing_cycle']
         form.duration.data = subscription_detail['duration']
@@ -221,7 +348,14 @@ def edit_subscription(subscription_id):
 @app.post('/edit/<int:subscription_id>')
 @login_required
 def edit_subscription_post(subscription_id):
-    form = AddSubscription()
+    user_id = session['user_id']
+    subscription_detail = get_subscription_by_id(subscription_id, user_id)
+
+    if not subscription_detail:
+        flash("Subscription doesn't exist.", 'error')
+        return redirect(url_for('my_subscriptions'))
+
+    form, currency = _locked_currency_form(user_id, subscription_detail['currency'])
 
     if form.validate_on_submit():
         service = form.service.data
@@ -229,12 +363,10 @@ def edit_subscription_post(subscription_id):
         duration = form.duration.data
         price = form.price.data
         category = form.category.data
-        currency = form.currency.data
         billing_cycle = form.billing_cycle.data
         auto_renew = form.auto_renew.data
         notes = form.notes.data
         plan = form.plan.data
-        user_id = session['user_id']
 
         next_date = calculate_next_payment(duration, started_on, billing_cycle)
 
@@ -253,13 +385,14 @@ def edit_subscription_post(subscription_id):
             'auto_renew': auto_renew
         }
 
-        update_subscription(subscription_id, user_id, data)
+        if not update_subscription(subscription_id, user_id, data):
+            flash("Subscription doesn't exist.", 'error')
+            return redirect(url_for('my_subscriptions'))
 
         flash('Subscription updated successfully.', 'success')
         return redirect(url_for('my_subscriptions'))
 
-    flash('Unable to update subscription. Please try again.', 'error')
-    return redirect(url_for('my_subscriptions'))
+    return render_template('edit_subscription.html', form=form, subscription_detail=subscription_detail)
 
 
 @app.get('/edit_note/<int:subscription_id>')
@@ -272,7 +405,12 @@ def edit_note(subscription_id):
 
     if subscription_detail:
         form.notes.data = subscription_detail['notes']
-        return render_template('edit_note.html', form=form, subscription_detail=subscription_detail)
+        return render_template(
+            'edit_note.html',
+            form=form,
+            subscription_detail=subscription_detail,
+            next=request.args.get('next', '')
+        )
 
     flash("Subscription doesn't exist", 'error')
     return redirect(url_for('my_subscriptions'))
@@ -286,13 +424,26 @@ def edit_note_post(subscription_id):
         user_id = session['user_id']
         note = form.notes.data
         data = {'notes': note}
-        update_subscription(subscription_id, user_id, data)
+
+        if not update_subscription(subscription_id, user_id, data):
+            flash("Subscription doesn't exist.", 'error')
+            return redirect(url_for('my_subscriptions'))
 
         flash('Note updated successfully.', 'success')
+        target = _safe_redirect_target(request.form.get('next'))
+
+        if target:
+            return redirect(url_for('subscription_details', subscription_id=subscription_id, next=target))
+
         return redirect(url_for('subscription_details', subscription_id=subscription_id))
 
-    flash('Unable to update note.', 'error')
-    return redirect(url_for('my_subscriptions'))
+    subscription_detail = get_subscription_by_id(subscription_id, session['user_id'])
+
+    if not subscription_detail:
+        flash("Subscription doesn't exist.", 'error')
+        return redirect(url_for('my_subscriptions'))
+
+    return render_template('edit_note.html', form=form, subscription_detail=subscription_detail, next=request.form.get('next', ''))
 
 
 @app.get('/delete/<int:subscription_id>')
@@ -304,13 +455,15 @@ def remove_subscription(subscription_id):
     subscription_detail = get_subscription_by_id(subscription_id, user_id)
 
     if subscription_detail:
-        form.service.data = subscription_detail['service']
-        form.price.data = subscription_detail['price']
-        form.category.data = subscription_detail['category']
+        back_url = _safe_redirect_target(request.args.get('next')) or url_for('my_subscriptions')
+        return render_template(
+            'delete_subscription.html',
+            form=form,
+            subscription_detail=subscription_detail,
+            back_url=back_url
+        )
 
-        return render_template('delete_subscription.html', form=form, subscription_detail=subscription_detail)
-
-    flash('Unable to delete note.', 'error')
+    flash("Subscription doesn't exist.", 'error')
     return redirect(url_for('my_subscriptions'))
 
 
@@ -318,24 +471,25 @@ def remove_subscription(subscription_id):
 @login_required
 def remove_subscription_post(subscription_id):
     form = DeleteSubscription()
+    target = _safe_redirect_target(request.form.get('next')) or url_for('my_subscriptions')
 
     if not form.validate_on_submit():
         flash('Invalid request.', 'error')
-        return redirect(url_for('my_subscriptions'))
+        return redirect(target)
 
     user_id = session['user_id']
     subscription_detail = get_subscription_by_id(subscription_id, user_id)
 
     if not subscription_detail:
         flash("Subscription doesn't exist.", 'error')
-        return redirect(url_for('my_subscriptions'))
+        return redirect(target)
 
     delete_subscription(subscription_id, user_id=user_id)
     flash('Subscription deleted successfully.', 'success')
-    return redirect(url_for('my_subscriptions'))
+    return redirect(target)
 
 
-@app.get('/logout')
+@app.post('/logout')
 @login_required
 def logout():
     session.clear()
@@ -385,7 +539,15 @@ def demo():
 @app.get('/demo_all_subscriptions')
 @demo_session_required
 def demo_all_subscriptions():
-    return render_template('demo_all_subscriptions.html', total=session['demo_total'], all_subscriptions=session['demo_all_subscriptions'])
+    all_subscriptions = prepare_subscriptions(session['demo_all_subscriptions'])
+    summary = build_summary(all_subscriptions)
+
+    return render_template(
+        'demo_all_subscriptions.html',
+        all_subscriptions=all_subscriptions,
+        demo_limit=DEMO_LIMIT,
+        **summary
+    )
 
 
 @app.get('/demo_add')
@@ -403,7 +565,7 @@ def demo_add_post():
     if form.validate_on_submit():
         all_subscriptions = session['demo_all_subscriptions']
 
-        if len(all_subscriptions) >= 3:
+        if len(all_subscriptions) >= DEMO_LIMIT:
             flash('You cannot add more than three subscriptions.', "error")
             return redirect(url_for('demo_all_subscriptions'))
 
@@ -441,13 +603,11 @@ def demo_add_post():
         all_subscriptions.append(data)
 
         session['demo_all_subscriptions'] = all_subscriptions
-        session['demo_total'] = total_price(all_subscriptions)
 
         flash('Subscription added successfully.', "success")
         return redirect(url_for('demo_all_subscriptions'))
 
-    flash('Unable to save subscription. Please try again.', 'error')
-    return redirect(url_for('demo_add'))
+    return render_template('demo_add_subscription.html', form=form)
 
 
 @app.get('/demo_edit_note/<subscription_id>')
@@ -480,11 +640,16 @@ def demo_edit_note_post(subscription_id):
                 flash('Note updated successfully.', 'success')
                 return redirect(url_for('demo_all_subscriptions'))
 
-        flash("Subscription doesn't exists.", 'error')
+        flash("Subscription doesn't exist.", 'error')
         return redirect(url_for('demo_all_subscriptions'))
 
-    flash('Something went wrong. Try again!', 'error')
-    return redirect(url_for('demo_all_subscriptions'))
+    service = next(
+        (sub['service'] for sub in session['demo_all_subscriptions']
+         if sub['subscription_id'] == subscription_id),
+        ''
+    )
+
+    return render_template('demo_edit_note.html', form=form, subscription_id=subscription_id, service=service)
 
 
 @app.get('/demo_edit_subscription/<subscription_id>')
@@ -509,7 +674,7 @@ def demo_edit_subscription(subscription_id):
             return render_template('demo_edit_subscription.html', form=form, subscription_id=subscription_id)
 
     flash("Subscription doesn't exist", 'error')
-    return redirect(url_for('my_subscriptions'))
+    return redirect(url_for('demo_all_subscriptions'))
 
 
 @app.post('/demo_edit_subscription_post/<subscription_id>')
@@ -536,7 +701,6 @@ def demo_edit_subscription_post(subscription_id):
                 sub['auto_renew'] = form.auto_renew.data
 
                 session['demo_all_subscriptions'] = all_subscriptions
-                session['demo_total'] = total_price(all_subscriptions)
 
                 flash('Subscription updated successfully.', 'success')
                 return redirect(url_for('demo_all_subscriptions'))
@@ -544,9 +708,7 @@ def demo_edit_subscription_post(subscription_id):
         flash("Subscription doesn't exist.", 'error')
         return redirect(url_for('demo_all_subscriptions'))
 
-    flash('Something went wrong. Try again!', 'error')
-    return redirect(url_for('demo_edit_subscription', subscription_id=subscription_id))
-
+    return render_template('demo_edit_subscription.html', form=form, subscription_id=subscription_id)
 
 @app.get('/demo_delete_subscription/<subscription_id>')
 @demo_session_required
@@ -595,10 +757,51 @@ def demo_delete_subscription_post(subscription_id):
 
 
     session['demo_all_subscriptions'] = remain_subscriptions
-    session['demo_total'] = total_price(remain_subscriptions)
 
     flash('Subscription deleted.', 'success')
     return redirect(url_for('demo_all_subscriptions'))
+
+
+@app.get('/export')
+@login_required
+def export_subscriptions():
+    subscriptions = prepare_subscriptions(get_subscriptions(session['user_id']))
+    buffer = io.StringIO()
+    writer = csv.writer(buffer)
+
+    writer.writerow([
+        'Service', 'Plan', 'Price', 'Currency', 'Category', 'Billing cycle',
+        'Started on', 'Next payment', 'Monthly equivalent', 'Auto-renew',
+        'Notes', 'Created at', 'Updated at'
+    ])
+
+    for sub in subscriptions:
+        writer.writerow([
+            sub.get('service'),
+            sub.get('plan'),
+            sub.get('price'),
+            sub.get('currency'),
+            sub.get('category'),
+            sub.get('billing_cycle'),
+            _format_date(sub.get('started_on')),
+            _format_date(sub.get('next_payment')),
+            f"{sub.get('monthly') or 0:.2f}",
+            sub.get('auto_renew'),
+            sub.get('notes'),
+            _format_date(sub.get('created_at')),
+            _format_date(sub.get('updated_at')),
+        ])
+
+    return Response(
+        buffer.getvalue(),
+        mimetype='text/csv',
+        headers={'Content-Disposition': 'attachment; filename=subscriptions.csv'}
+    )
+
+
+@app.errorhandler(404)
+def page_not_found(_error):
+    return render_template('404.html'), 404
 
 
 if __name__ == '__main__':
